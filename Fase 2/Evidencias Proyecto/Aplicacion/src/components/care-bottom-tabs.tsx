@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import TabBar, { type TabName } from '@/components/navbar';
+import { RoleColors } from '@/constants/theme';
 import { getCurrentUserRole, type RoleKey } from '@/lib/linkcare-data';
 import { supabase } from '@/lib/supabase';
 
@@ -62,6 +63,7 @@ export default function CareBottomTabs() {
     <SafeAreaView edges={['bottom']} style={{ backgroundColor: '#FFFFFF' }}>
       <TabBar
         activeTab={activeTab}
+        activeColor={role === 'familiar' ? RoleColors.familiar.primary : RoleColors.cuidador.primary}
         primaryLabel="Mostrar código QR al equipo médico"
         onChange={(tab) => router.navigate(routes[tab] as any)}
       />

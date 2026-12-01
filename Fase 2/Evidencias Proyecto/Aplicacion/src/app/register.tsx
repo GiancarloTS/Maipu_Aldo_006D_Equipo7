@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import {
     Alert,
     KeyboardAvoidingView,
+    Modal,
     Platform,
     Pressable,
     SafeAreaView,
@@ -14,15 +15,18 @@ import {
 } from 'react-native';
 
 import { AuthFormSkeleton } from '@/components/ui/skeleton';
+import { RoleColors } from '@/constants/theme';
+import { isValidEmail, isValidPersonName } from '@/lib/linkcare-utils';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 
 const roles = [
-  { key: 'cuidador', label: 'Cuidador' },
-  { key: 'familiar', label: 'Familiar' },
-  { key: 'medico', label: 'Equipo médico' },
+  { key: 'cuidador', label: 'Cuidador', description: 'Organiza cuidados diarios y medicamentos del paciente.' },
+  { key: 'familiar', label: 'Familiar', description: 'Consulta la ficha y sigue la evolución de tu familiar.' },
+  { key: 'medico', label: 'Equipo médico', description: 'Supervisa pacientes y gestiona prescripciones clínicas.' },
 ] as const;
 
 export default function RegisterScreen() {
+  const [step, setStep] = useState<'role' | 'form'>('role');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -31,6 +35,7 @@ export default function RegisterScreen() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
+  const [isSuccessVisible, setIsSuccessVisible] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setIsLoading(false), 350);
@@ -42,23 +47,18 @@ export default function RegisterScreen() {
     const normalizedEmail = email.trim().toLowerCase();
     setErrorMessage('');
 
-    if (!trimmedName) {
-      setErrorMessage('Ingresa tu nombre completo para continuar.');
+    if (!isValidPersonName(trimmedName)) {
+      setErrorMessage('Ingresa un nombre válido de 2 a 100 letras.');
       return;
     }
 
-    if (!normalizedEmail) {
-      setErrorMessage('Ingresa un correo válido.');
+    if (!isValidEmail(normalizedEmail)) {
+      setErrorMessage('Ingresa un correo electrónico válido.');
       return;
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      setErrorMessage('El correo debe tener formato válido.');
-      return;
-    }
-
-    if (password.length < 6) {
-      setErrorMessage('La contraseña debe tener al menos 6 caracteres.');
+    if (password.length < 8 || password.length > 128 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+      setErrorMessage('La contraseña debe tener entre 8 y 128 caracteres, con letras y números.');
       return;
     }
 
@@ -112,11 +112,7 @@ export default function RegisterScreen() {
       }
 
       setIsSubmitting(false);
-      Alert.alert(
-        'Cuenta creada',
-        'Tu usuario y perfil se registraron correctamente. Revisa tu correo para confirmar la cuenta antes de iniciar sesión.'
-      );
-      router.replace('/login' as any);
+      setIsSuccessVisible(true);
     } catch (e) {
       setErrorMessage(e instanceof Error ? e.message : 'Ocurrió un error inesperado.');
       setIsSubmitting(false);
@@ -127,115 +123,166 @@ export default function RegisterScreen() {
     return <AuthFormSkeleton />;
   }
 
-  return (
-    <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.screen}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.card}>
-            <Text style={styles.brand}>LinkCare</Text>
-            <Text style={styles.subtitle}>Crear cuenta</Text>
-            <Text style={styles.roleHint}>Selecciona el tipo de cuenta que mejor se ajusta a tu función.</Text>
-
-            <View style={styles.roleRow}>
-              {roles.map((role) => (
-                <Pressable
-                  key={role.key}
-                  onPress={() => setSelectedRole(role.key)}
-                  style={[styles.roleButton, selectedRole === role.key && styles.roleButtonSelected]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Seleccionar rol ${role.label}`}
-                  accessibilityState={{ selected: selectedRole === role.key }}
-                  focusable
-                >
-                  <Text style={[styles.roleText, selectedRole === role.key && styles.roleTextSelected]}>
-                    {role.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            {errorMessage ? <Text style={styles.errorBox}>{errorMessage}</Text> : null}
-
-            <TextInput
-              value={name}
-              onChangeText={(value) => {
-                setName(value);
-                if (errorMessage) setErrorMessage('');
+  if (step === 'role') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <ScrollView contentContainerStyle={styles.roleScreen}>
+          <Text style={styles.brand}>LinkCare</Text>
+          <Text style={styles.roleScreenTitle}>¿Qué tipo de usuario vas a crear?</Text>
+          <Text style={styles.roleScreenDescription}>Elige el perfil que describa mejor tu función.</Text>
+          {roles.map((role) => (
+            <Pressable
+              key={role.key}
+              onPress={() => {
+                setSelectedRole(role.key);
+                setStep('form');
               }}
-              placeholder="Nombre completo"
-              autoCapitalize="words"
-              textContentType="name"
-              style={styles.input}
-              accessibilityLabel="Nombre completo"
-              accessibilityHint="Escribe tu nombre y apellidos"
-              autoComplete="name"
-            />
-
-            <TextInput
-              value={email}
-              onChangeText={(value) => {
-                setEmail(value);
-                if (errorMessage) setErrorMessage('');
-              }}
-              placeholder="correo@ejemplo.com"
-              autoCapitalize="none"
-              keyboardType="email-address"
-              textContentType="emailAddress"
-              autoCorrect={false}
-              style={styles.input}
-              accessibilityLabel="Correo electrónico"
-              accessibilityHint="Escribe tu dirección de correo"
-              autoComplete="email"
-            />
-
-            <TextInput
-              value={password}
-              onChangeText={(value) => {
-                setPassword(value);
-                if (errorMessage) setErrorMessage('');
-              }}
-              placeholder="Contraseña"
-              secureTextEntry
-              textContentType="newPassword"
-              style={styles.input}
-              accessibilityLabel="Contraseña"
-              accessibilityHint="Crea una contraseña de al menos seis caracteres"
-              autoComplete="new-password"
-            />
-
-            <TextInput
-              value={confirmPassword}
-              onChangeText={(value) => {
-                setConfirmPassword(value);
-                if (errorMessage) setErrorMessage('');
-              }}
-              placeholder="Confirmar contraseña"
-              secureTextEntry
-              textContentType="newPassword"
-              style={styles.input}
-              accessibilityLabel="Confirmar contraseña"
-              accessibilityHint="Repite la contraseña para confirmar"
-              autoComplete="new-password"
-            />
-
-            <Pressable style={styles.primaryButton} onPress={handleRegister} disabled={isSubmitting} accessibilityRole="button" accessibilityLabel={isSubmitting ? 'Creando cuenta' : 'Registrarse'} focusable>
-              <Text style={styles.primaryText}>{isSubmitting ? 'Creando cuenta...' : 'Registrarse'}</Text>
+              style={[styles.roleCard, { backgroundColor: RoleColors[role.key].primary }]}
+              accessibilityRole="button"
+              accessibilityLabel={`${role.label}. ${role.description}`}
+              focusable
+            >
+              <Text style={styles.roleCardTitle}>{role.label}</Text>
+              <Text style={styles.roleCardDescription}>{role.description}</Text>
             </Pressable>
+          ))}
+          <Pressable style={styles.linkButton} onPress={() => router.replace('/login' as any)}>
+            <Text style={styles.linkText}>Ya tengo cuenta</Text>
+          </Pressable>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
-            <Pressable style={styles.linkButton} onPress={() => router.replace('/login' as any)} accessibilityRole="button" accessibilityLabel="Ir al inicio de sesión" focusable>
-              <Text style={styles.linkText}>Ya tengo cuenta</Text>
+  return (
+    <>
+      <SafeAreaView style={styles.safeArea}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            contentContainerStyle={styles.screen}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.card}>
+              <Text style={styles.brand}>LinkCare</Text>
+              <Text style={styles.subtitle}>Crear cuenta</Text>
+              <Pressable onPress={() => setStep('role')} accessibilityRole="button">
+                <Text style={[styles.roleHint, { color: RoleColors[selectedRole].primary }]}>
+                  ← {roles.find((role) => role.key === selectedRole)?.label} · Cambiar tipo de usuario
+                </Text>
+              </Pressable>
+
+              {errorMessage ? <Text style={styles.errorBox}>{errorMessage}</Text> : null}
+
+              <TextInput
+                value={name}
+                onChangeText={(value) => {
+                  setName(value);
+                  if (errorMessage) setErrorMessage('');
+                }}
+                placeholder="Nombre completo"
+                autoCapitalize="words"
+                textContentType="name"
+                style={styles.input}
+                maxLength={100}
+                accessibilityLabel="Nombre completo"
+                accessibilityHint="Escribe tu nombre y apellidos"
+                autoComplete="name"
+              />
+
+              <TextInput
+                value={email}
+                onChangeText={(value) => {
+                  setEmail(value);
+                  if (errorMessage) setErrorMessage('');
+                }}
+                placeholder="correo@ejemplo.com"
+                autoCapitalize="none"
+                keyboardType="email-address"
+                textContentType="emailAddress"
+                autoCorrect={false}
+                style={styles.input}
+                accessibilityLabel="Correo electrónico"
+                accessibilityHint="Escribe tu dirección de correo"
+                autoComplete="email"
+                maxLength={254}
+              />
+
+              <TextInput
+                value={password}
+                onChangeText={(value) => {
+                  setPassword(value);
+                  if (errorMessage) setErrorMessage('');
+                }}
+                placeholder="Contraseña"
+                secureTextEntry
+                textContentType="newPassword"
+                style={styles.input}
+                accessibilityLabel="Contraseña"
+                accessibilityHint="Crea una contraseña de 8 a 128 caracteres con letras y números"
+                autoComplete="new-password"
+                maxLength={128}
+              />
+              <Text style={styles.passwordHint}>Mínimo 8 caracteres; incluye letras y números.</Text>
+
+              <TextInput
+                value={confirmPassword}
+                onChangeText={(value) => {
+                  setConfirmPassword(value);
+                  if (errorMessage) setErrorMessage('');
+                }}
+                placeholder="Confirmar contraseña"
+                secureTextEntry
+                textContentType="newPassword"
+                style={styles.input}
+                accessibilityLabel="Confirmar contraseña"
+                accessibilityHint="Repite la contraseña para confirmar"
+                autoComplete="new-password"
+                maxLength={128}
+              />
+
+              <Pressable style={styles.primaryButton} onPress={handleRegister} disabled={isSubmitting} accessibilityRole="button" accessibilityLabel={isSubmitting ? 'Creando cuenta' : 'Registrarse'} focusable>
+                <Text style={styles.primaryText}>{isSubmitting ? 'Creando cuenta...' : 'Registrarse'}</Text>
+              </Pressable>
+
+              <Pressable style={styles.linkButton} onPress={() => router.replace('/login' as any)} accessibilityRole="button" accessibilityLabel="Ir al inicio de sesión" focusable>
+                <Text style={styles.linkText}>Ya tengo cuenta</Text>
+              </Pressable>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+      <Modal
+        visible={isSuccessVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setIsSuccessVisible(false);
+          router.replace('/login' as any);
+        }}
+      >
+        <View style={styles.successOverlay}>
+          <View style={styles.successDialog} accessibilityViewIsModal>
+            <Text style={styles.successTitle} accessibilityRole="alert">Usuario creado</Text>
+            <Text style={styles.successMessage}>Tu usuario y perfil se registraron correctamente. Revisa tu correo para confirmar la cuenta.</Text>
+            <Pressable
+              style={[styles.primaryButton, { backgroundColor: RoleColors[selectedRole].primary }]}
+              onPress={() => {
+                setIsSuccessVisible(false);
+                router.replace('/login' as any);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Ir a iniciar sesión"
+            >
+              <Text style={styles.primaryText}>Ir a iniciar sesión</Text>
             </Pressable>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        </View>
+      </Modal>
+    </>
   );
 }
 
@@ -253,6 +300,42 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 24,
     paddingBottom: 32,
+  },
+  roleScreen: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    backgroundColor: '#edf7fb',
+    paddingHorizontal: 20,
+    paddingVertical: 32,
+  },
+  roleScreenTitle: {
+    color: '#023047',
+    fontSize: 26,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  roleScreenDescription: {
+    color: '#475569',
+    fontSize: 14,
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  roleCard: {
+    borderRadius: 18,
+    padding: 20,
+    marginBottom: 12,
+  },
+  roleCardTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '800',
+    marginBottom: 6,
+  },
+  roleCardDescription: {
+    color: '#fff',
+    fontSize: 14,
+    lineHeight: 20,
   },
   card: {
     backgroundColor: '#fff',
@@ -279,38 +362,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 20,
   },
-  roleRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 18,
-  },
   roleHint: {
     color: '#475569',
     fontSize: 12,
-    lineHeight: 18,
-    textAlign: 'center',
-    marginBottom: 14,
-  },
-  roleButton: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#dce8ef',
-    backgroundColor: '#f7fafc',
-    alignItems: 'center',
-  },
-  roleButtonSelected: {
-    backgroundColor: '#028090',
-    borderColor: '#028090',
-  },
-  roleText: {
-    color: '#4a5568',
-    fontSize: 12,
     fontWeight: '700',
-  },
-  roleTextSelected: {
-    color: '#fff',
+    marginBottom: 14,
   },
   errorBox: {
     backgroundColor: '#fef2f2',
@@ -334,6 +390,39 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     color: '#023047',
     fontSize: 15,
+  },
+  passwordHint: {
+    color: '#64748b',
+    fontSize: 12,
+    marginTop: -5,
+    marginBottom: 10,
+  },
+  successOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    backgroundColor: 'rgba(2, 48, 71, 0.55)',
+    padding: 24,
+  },
+  successDialog: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    padding: 24,
+    shadowColor: '#023047',
+    shadowOpacity: 0.2,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  successTitle: {
+    color: '#023047',
+    fontSize: 22,
+    fontWeight: '800',
+    marginBottom: 10,
+  },
+  successMessage: {
+    color: '#475569',
+    fontSize: 15,
+    lineHeight: 22,
+    marginBottom: 18,
   },
   primaryButton: {
     backgroundColor: '#028090',

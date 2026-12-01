@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   SafeAreaView,
@@ -28,6 +29,12 @@ export default function ProfileSettingsScreen() {
   const [removingPatientId, setRemovingPatientId] = useState<string | null>(null);
   const [selectingPatientId, setSelectingPatientId] = useState<string | null>(null);
   const [patientCode, setPatientCode] = useState('');
+  const [removalTarget, setRemovalTarget] = useState<{
+    patientId: string;
+    patientName: string;
+    stage: 'warning' | 'final';
+  } | null>(null);
+  const [patientActionAlert, setPatientActionAlert] = useState<{ title: string; message: string } | null>(null);
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -44,7 +51,7 @@ export default function ProfileSettingsScreen() {
         setForm({
           name: next.name,
           email: next.email,
-          phone: next.phone,
+          phone: next.phone === 'Sin teléfono' ? '' : next.phone,
         });
         setIsLoading(false);
       }
@@ -86,7 +93,7 @@ export default function ProfileSettingsScreen() {
       ...current,
       name: form.name.trim(),
       email: form.email.trim(),
-      phone: form.phone.trim() || current.phone,
+      phone: form.phone.trim() || 'Sin teléfono',
     } : current);
     setIsEditing(false);
     Alert.alert('Perfil actualizado', 'Los cambios se guardaron correctamente.');
@@ -128,40 +135,41 @@ export default function ProfileSettingsScreen() {
   };
 
   const confirmRemovePatient = (patientId: string, patientName: string) => {
-    Alert.alert(
-      'Quitar paciente de tu cuenta',
-      `${patientName} dejará de aparecer en tu cuenta. Su ficha, medicamentos e historial clínico se conservarán para los otros usuarios vinculados.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Continuar',
-          style: 'destructive',
-          onPress: () => Alert.alert(
-            'Confirmación final',
-            `¿Confirmas que quieres quitar a ${patientName} de tu cuenta?`,
-            [
-              { text: 'No quitar', style: 'cancel' },
-              {
-                text: 'Sí, quitar',
-                style: 'destructive',
-                onPress: async () => {
-                  setRemovingPatientId(patientId);
-                  const result = await removePatientFromCurrentUser(patientId);
-                  setRemovingPatientId(null);
-                  if (!result.success) {
-                    Alert.alert('No se pudo quitar', result.error ?? 'Inténtalo nuevamente.');
-                    return;
-                  }
-                  const next = await getProfileSettingsData();
-                  setData(next);
-                  Alert.alert('Paciente quitado', 'Se quitó de tu cuenta; la historia clínica quedó conservada.');
-                },
-              },
-            ],
-          ),
-        },
-      ],
-    );
+    setRemovalTarget({ patientId, patientName, stage: 'warning' });
+  };
+
+  const handleRemovePatient = async () => {
+    if (!removalTarget || removingPatientId) return;
+
+    const { patientId } = removalTarget;
+    setRemovingPatientId(patientId);
+    try {
+      const result = await removePatientFromCurrentUser(patientId);
+      if (!result.success) {
+        setRemovalTarget(null);
+        setPatientActionAlert({
+          title: 'No se pudo quitar',
+          message: result.error ?? 'Inténtalo nuevamente.',
+        });
+        return;
+      }
+
+      const next = await getProfileSettingsData();
+      setData(next);
+      setRemovalTarget(null);
+      setPatientActionAlert({
+        title: 'Paciente quitado',
+        message: 'Se quitó de tu cuenta; la historia clínica quedó conservada.',
+      });
+    } catch (error) {
+      setRemovalTarget(null);
+      setPatientActionAlert({
+        title: 'No se pudo quitar',
+        message: error instanceof Error ? error.message : 'Inténtalo nuevamente.',
+      });
+    } finally {
+      setRemovingPatientId(null);
+    }
   };
 
   const handleSelectPatient = async (patientId: string, patientName: string) => {
@@ -249,6 +257,7 @@ export default function ProfileSettingsScreen() {
                 <TextInput
                   style={styles.input}
                   value={form.name}
+                  maxLength={100}
                   onChangeText={(value) => setForm((current) => ({ ...current, name: value }))}
                   accessibilityLabel="Nombre de usuario"
                   accessibilityHint="Edita tu nombre completo"
@@ -259,6 +268,7 @@ export default function ProfileSettingsScreen() {
                 <TextInput
                   style={styles.input}
                   value={form.email}
+                  maxLength={254}
                   keyboardType="email-address"
                   autoCapitalize="none"
                   onChangeText={(value) => setForm((current) => ({ ...current, email: value }))}
@@ -271,6 +281,7 @@ export default function ProfileSettingsScreen() {
                 <TextInput
                   style={styles.input}
                   value={form.phone}
+                  maxLength={20}
                   keyboardType="phone-pad"
                   onChangeText={(value) => setForm((current) => ({ ...current, phone: value }))}
                   accessibilityLabel="Teléfono de contacto"
@@ -391,6 +402,74 @@ export default function ProfileSettingsScreen() {
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
+      <Modal
+        visible={Boolean(removalTarget || patientActionAlert)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (removingPatientId) return;
+          setRemovalTarget(null);
+          setPatientActionAlert(null);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard} accessibilityViewIsModal>
+            <Text style={styles.modalTitle} accessibilityRole="alert">
+              {patientActionAlert?.title ?? (removalTarget?.stage === 'final' ? 'Confirmación final' : 'Quitar paciente de tu cuenta')}
+            </Text>
+            <Text style={styles.modalMessage}>
+              {patientActionAlert?.message ?? (removalTarget?.stage === 'final'
+                ? `¿Confirmas que quieres quitar a ${removalTarget?.patientName} de tu cuenta?`
+                : `${removalTarget?.patientName} dejará de aparecer en tu cuenta. Su ficha, medicamentos e historial clínico se conservarán para los otros usuarios vinculados.`)}
+            </Text>
+            {patientActionAlert ? (
+              <Pressable
+                style={styles.modalPrimaryButton}
+                onPress={() => setPatientActionAlert(null)}
+                accessibilityRole="button"
+              >
+                <Text style={styles.modalPrimaryText}>Aceptar</Text>
+              </Pressable>
+            ) : removalTarget?.stage === 'final' ? (
+              <View style={styles.modalActions}>
+                <Pressable
+                  style={styles.modalSecondaryButton}
+                  onPress={() => setRemovalTarget(null)}
+                  disabled={Boolean(removingPatientId)}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.modalSecondaryText}>No quitar</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.modalDestructiveButton}
+                  onPress={() => void handleRemovePatient()}
+                  disabled={Boolean(removingPatientId)}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.modalPrimaryText}>{removingPatientId ? 'Quitando...' : 'Sí, quitar'}</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.modalActions}>
+                <Pressable
+                  style={styles.modalSecondaryButton}
+                  onPress={() => setRemovalTarget(null)}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.modalSecondaryText}>Cancelar</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.modalDestructiveButton}
+                  onPress={() => setRemovalTarget((current) => current ? { ...current, stage: 'final' } : current)}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.modalPrimaryText}>Continuar</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -661,6 +740,65 @@ const styles = StyleSheet.create({
   primaryText: {
     color: '#fff',
     fontSize: 16,
+    fontWeight: '700',
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    backgroundColor: 'rgba(2, 48, 71, 0.55)',
+    padding: 24,
+  },
+  modalCard: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    padding: 24,
+  },
+  modalTitle: {
+    color: '#023047',
+    fontSize: 20,
+    fontWeight: '800',
+    marginBottom: 10,
+  },
+  modalMessage: {
+    color: '#475569',
+    fontSize: 15,
+    lineHeight: 22,
+    marginBottom: 18,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+  },
+  modalSecondaryButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: '#E2E8F0',
+    paddingHorizontal: 16,
+  },
+  modalSecondaryText: {
+    color: '#334155',
+    fontWeight: '700',
+  },
+  modalPrimaryButton: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: '#028090',
+    paddingHorizontal: 16,
+  },
+  modalDestructiveButton: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: '#B91C1C',
+    paddingHorizontal: 16,
+  },
+  modalPrimaryText: {
+    color: '#fff',
     fontWeight: '700',
   },
 });

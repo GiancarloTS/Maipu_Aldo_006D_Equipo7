@@ -3,9 +3,11 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ChevronRight, QrCode, Search, UserRound, UserRoundPlus } from 'lucide-react-native';
 
+import { RoleColors } from '@/constants/theme';
 import { getDoctorPatients, getPendingMedicationApprovals, reviewMedicationPrescription, type DoctorPatient, type PendingMedicationApproval } from '@/lib/linkcare-data';
 
 export default function MedicoScreen() {
+  const roleColor = RoleColors.medico;
   const [patients, setPatients] = useState<DoctorPatient[]>([]);
   const [approvals, setApprovals] = useState<PendingMedicationApproval[]>([]);
   const [approvalError, setApprovalError] = useState('');
@@ -61,7 +63,7 @@ export default function MedicoScreen() {
     >
       <View style={styles.header}>
         <View style={styles.headerCopy}>
-          <Text style={styles.eyebrow}>LINKCARE · EQUIPO MÉDICO</Text>
+          <Text style={[styles.eyebrow, { color: roleColor.primary }]}>LINKCARE · EQUIPO MÉDICO</Text>
           <Text style={styles.title}>Panel clínico</Text>
           <Text style={styles.headerSubtitle}>Pacientes, tratamientos y revisiones en un mismo lugar.</Text>
         </View>
@@ -75,13 +77,13 @@ export default function MedicoScreen() {
         </Pressable>
       </View>
 
-      <View style={styles.heroBanner}>
+      <View style={[styles.heroBanner, { backgroundColor: roleColor.primary }]}>
         <Text style={styles.heroLabel}>SUPERVISIÓN MÉDICA</Text>
         <Text style={styles.heroTitle}>Cuidado coordinado, información clara.</Text>
         <Text style={styles.heroMeta}>Accede a las fichas clínicas y gestiona las prescripciones de tus pacientes.</Text>
         <View style={styles.heroActions}>
           <Pressable
-            style={styles.heroPrimaryAction}
+            style={[styles.heroPrimaryAction, { backgroundColor: roleColor.primary }]}
             onPress={() => router.push('/medico/patient-new' as any)}
             accessibilityRole="button"
             accessibilityLabel="Registrar un paciente"
@@ -118,7 +120,7 @@ export default function MedicoScreen() {
             <Text style={styles.sectionTitle}>Revisión de prescripciones</Text>
             <Text style={styles.sectionSubtitle}>Pendientes de aprobación</Text>
           </View>
-          <View style={styles.countBadge}>
+          <View style={[styles.countBadge, { backgroundColor: roleColor.soft }]}>
             <Text style={styles.countBadgeText}>{approvals.length}</Text>
           </View>
         </View>
@@ -174,7 +176,7 @@ export default function MedicoScreen() {
             <Text style={styles.sectionSubtitle}>{isLoading ? 'Cargando...' : `${patients.length} registrados`}</Text>
           </View>
           <Pressable
-            style={styles.textAction}
+            style={[styles.textAction, { backgroundColor: roleColor.primary }]}
             onPress={() => router.push('/medico/prescription-new' as any)}
             accessibilityRole="button"
             accessibilityLabel="Crear una prescripción"

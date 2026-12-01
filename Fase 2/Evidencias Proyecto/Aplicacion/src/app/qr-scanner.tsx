@@ -61,9 +61,16 @@ export default function QRScannerScreen() {
 
       setPatientName(result.patientName ?? 'Paciente vinculado');
       setScanStatus('detectado');
-      router.push(role === 'medico'
-        ? { pathname: '/medico/patient-history' as any, params: { patientId: result.patientId } }
-        : { pathname: '/qr-patient-summary' as any, params: { patientId: result.patientId } });
+      if (role === 'medico') {
+        Alert.alert(
+          'Vinculado con éxito',
+          `${result.patientName ?? 'El paciente'} quedó asociado a tu cuenta.`,
+          [{ text: 'Aceptar', onPress: () => router.replace('/medico' as any) }],
+        );
+        return;
+      }
+
+      router.push({ pathname: '/qr-patient-summary' as any, params: { patientId: result.patientId } });
     } finally {
       setIsValidating(false);
     }

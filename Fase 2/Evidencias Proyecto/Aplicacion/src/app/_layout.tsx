@@ -6,6 +6,7 @@ import { useColorScheme, View } from 'react-native';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { AppLoaderSkeleton } from '@/components/ui/skeleton';
 import CareBottomTabs from '@/components/care-bottom-tabs';
+import { clearDashboardCaches } from '@/lib/dashboard-cache';
 import { registerPushDevice } from '@/lib/push-notifications';
 import { supabase } from '@/lib/supabase';
 
@@ -46,7 +47,12 @@ export default function RootLayout() {
       setHasSession(!error && Boolean(data.session));
       if (data.session) register();
     });
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        void clearDashboardCaches().catch((error) => {
+          console.warn('No se pudo borrar la caché del panel.', error);
+        });
+      }
       if (active && sessionInitialized) setHasSession(Boolean(session));
       if (session) register();
     });

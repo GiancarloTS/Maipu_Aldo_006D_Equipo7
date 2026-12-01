@@ -1,8 +1,36 @@
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { createElement, type ChangeEvent, useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { createMedicationPrescription, getDoctorPatients, type DoctorPatient } from '@/lib/linkcare-data';
+
+const formatISODate = (date: Date): string => {
+  const localDate = new Date(date.getTime() - (date.getTimezoneOffset() * 60000));
+  return localDate.toISOString().slice(0, 10);
+};
+
+const parseISODate = (value: string): Date | null => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+
+  const parsedDate = new Date(`${value}T12:00:00`);
+  if (Number.isNaN(parsedDate.getTime())) return null;
+
+  return formatISODate(parsedDate) === value ? parsedDate : null;
+};
+
+const webDateInputStyle = {
+  height: 48,
+  width: '100%',
+  boxSizing: 'border-box',
+  border: '1px solid #94A3B8',
+  borderRadius: 10,
+  padding: '0 13px',
+  marginBottom: 15,
+  color: '#0F172A',
+  backgroundColor: '#fff',
+  fontSize: 15,
+};
 
 export default function NewPrescriptionScreen() {
   const params = useLocalSearchParams<{ patientId?: string }>();
@@ -17,9 +45,17 @@ export default function NewPrescriptionScreen() {
     return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   });
   const [endDate, setEndDate] = useState('');
+  const [showStartDatePicker, setShowStartDatePicker] = useState(false);
+  const [showEndDatePicker, setShowEndDatePicker] = useState(false);
   const [instructions, setInstructions] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+
+  const handleDateChange = (setDate: (date: string) => void, setShowPicker: (show: boolean) => void) =>
+    (_event: unknown, selectedDate?: Date) => {
+      setShowPicker(false);
+      if (selectedDate) setDate(formatISODate(selectedDate));
+    };
 
   useEffect(() => {
     let active = true;
@@ -125,9 +161,58 @@ export default function NewPrescriptionScreen() {
               <Text style={styles.label}>Hora de inicio *</Text>
               <TextInput value={startTime} onChangeText={setStartTime} style={styles.input} placeholder="HH:MM" keyboardType="numbers-and-punctuation" accessibilityLabel="Hora de inicio" />
               <Text style={styles.label}>Vigencia desde *</Text>
-              <TextInput value={startDate} onChangeText={setStartDate} style={styles.input} placeholder="AAAA-MM-DD" keyboardType="numbers-and-punctuation" accessibilityLabel="Fecha de inicio de vigencia" />
+              {Platform.OS === 'web' ? (
+                createElement('input', {
+                  type: 'date',
+                  value: startDate,
+                  onChange: (event: ChangeEvent<HTMLInputElement>) => setStartDate(event.currentTarget.value),
+                  'aria-label': 'Fecha de inicio de vigencia',
+                  style: webDateInputStyle,
+                })
+              ) : (
+                <>
+                  <Pressable style={[styles.input, styles.dateButton]} onPress={() => setShowStartDatePicker(true)} accessibilityRole="button" accessibilityLabel="Seleccionar fecha de inicio de vigencia">
+                    <Text style={styles.dateText}>{startDate || 'Selecciona la fecha'}</Text>
+                  </Pressable>
+                  {showStartDatePicker ? (
+                    <DateTimePicker
+                      value={parseISODate(startDate) ?? new Date()}
+                      mode="date"
+                      display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                      onChange={handleDateChange(setStartDate, setShowStartDatePicker)}
+                    />
+                  ) : null}
+                </>
+              )}
               <Text style={styles.label}>Vigencia hasta</Text>
-              <TextInput value={endDate} onChangeText={setEndDate} style={styles.input} placeholder="Sin fecha de término" keyboardType="numbers-and-punctuation" accessibilityLabel="Fecha de término de vigencia, opcional" />
+              {Platform.OS === 'web' ? (
+                createElement('input', {
+                  type: 'date',
+                  value: endDate,
+                  onChange: (event: ChangeEvent<HTMLInputElement>) => setEndDate(event.currentTarget.value),
+                  'aria-label': 'Fecha de término de vigencia, opcional',
+                  style: webDateInputStyle,
+                })
+              ) : (
+                <>
+                  <Pressable style={[styles.input, styles.dateButton]} onPress={() => setShowEndDatePicker(true)} accessibilityRole="button" accessibilityLabel="Seleccionar fecha de término de vigencia, opcional">
+                    <Text style={[styles.dateText, !endDate && styles.placeholderText]}>{endDate || 'Sin fecha de término'}</Text>
+                  </Pressable>
+                  {endDate ? (
+                    <Pressable onPress={() => setEndDate('')} accessibilityRole="button" accessibilityLabel="Quitar fecha de término">
+                      <Text style={styles.clearDateText}>Quitar fecha de término</Text>
+                    </Pressable>
+                  ) : null}
+                  {showEndDatePicker ? (
+                    <DateTimePicker
+                      value={parseISODate(endDate) ?? parseISODate(startDate) ?? new Date()}
+                      mode="date"
+                      display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                      onChange={handleDateChange(setEndDate, setShowEndDatePicker)}
+                    />
+                  ) : null}
+                </>
+              )}
               <Text style={styles.label}>Indicaciones</Text>
               <TextInput value={instructions} onChangeText={setInstructions} style={[styles.input, styles.multiline]} placeholder="Indicaciones adicionales" multiline accessibilityLabel="Indicaciones del medicamento" />
 
@@ -157,6 +242,10 @@ const styles = StyleSheet.create({
   bodyText: { color: '#334155', fontSize: 14, lineHeight: 21 },
   label: { color: '#334155', fontSize: 14, fontWeight: '700', marginBottom: 7, marginTop: 4 },
   input: { minHeight: 49, borderWidth: 1, borderColor: '#DCEAF1', borderRadius: 12, paddingHorizontal: 13, marginBottom: 14, color: '#023047', backgroundColor: '#F8FAFC' },
+  dateButton: { justifyContent: 'center' },
+  dateText: { color: '#0F172A', fontSize: 15 },
+  placeholderText: { color: '#64748B' },
+  clearDateText: { color: '#006B73', fontSize: 13, fontWeight: '700', marginTop: -7, marginBottom: 14 },
   multiline: { minHeight: 88, textAlignVertical: 'top', paddingTop: 12 },
   patientList: { gap: 8, marginBottom: 12 },
   patientOption: { borderWidth: 1, borderColor: '#DCEAF1', borderRadius: 12, padding: 13, backgroundColor: '#fff' },

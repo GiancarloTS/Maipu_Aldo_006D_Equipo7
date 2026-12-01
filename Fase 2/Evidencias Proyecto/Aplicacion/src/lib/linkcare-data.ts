@@ -1,6 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { calculateAge, formatTime, getCurrentMedicationStatus, mapStatus, type VisualMedicationStatus } from '@/lib/linkcare-utils';
+import {
+  calculateAge,
+  formatTime,
+  getCurrentMedicationStatus,
+  isValidChileanRut,
+  isValidEmail,
+  isValidPersonName,
+  isValidPhone,
+  mapStatus,
+  type VisualMedicationStatus,
+} from '@/lib/linkcare-utils';
 import { dispatchRelevantNotification } from '@/lib/push-notifications';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 
@@ -961,11 +971,14 @@ export async function saveProfileSettings(input: { name: string; email: string; 
     const trimmedEmail = input.email.trim().toLowerCase();
     const trimmedPhone = input.phone.trim();
 
-    if (!trimmedName || !trimmedEmail) {
-      return { success: false, error: 'Nombre y correo son obligatorios.' };
+    if (!isValidPersonName(trimmedName)) {
+      return { success: false, error: 'Ingresa un nombre válido de 2 a 100 caracteres.' };
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    if (!isValidEmail(trimmedEmail)) {
       return { success: false, error: 'Ingresa un correo electrónico válido.' };
+    }
+    if (trimmedPhone && !isValidPhone(trimmedPhone)) {
+      return { success: false, error: 'Ingresa un teléfono válido con 8 a 15 dígitos.' };
     }
 
     const nextProfile = {
@@ -1205,8 +1218,17 @@ export async function createPatientForCurrentUser(input: {
   }
 
   const nombre = input.nombre.trim();
-  if (!nombre || !input.fechaNacimiento) {
-    return { success: false, error: 'El nombre y la fecha de nacimiento son obligatorios.' };
+  if (!isValidPersonName(nombre)) {
+    return { success: false, error: 'Ingresa un nombre válido de 2 a 100 caracteres.' };
+  }
+  if (calculateAge(input.fechaNacimiento) === null) {
+    return { success: false, error: 'La fecha debe ser válida y la edad no puede superar 120 años.' };
+  }
+  if (input.rut?.trim() && !isValidChileanRut(input.rut)) {
+    return { success: false, error: 'Ingresa un RUT chileno válido.' };
+  }
+  if (input.contactoEmergencia?.trim() && !isValidPhone(input.contactoEmergencia)) {
+    return { success: false, error: 'Ingresa un teléfono de emergencia válido con 8 a 15 dígitos.' };
   }
 
   try {

@@ -3,6 +3,8 @@ import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { DashboardSkeleton } from '@/components/ui/skeleton';
+import { RoleColors } from '@/constants/theme';
+import { readDashboardCache, writeDashboardCache } from '@/lib/dashboard-cache';
 import {
     getDashboardOverviewData,
     getPatientSummaryData,
@@ -10,6 +12,7 @@ import {
     type DashboardOverviewData,
     type PatientSummaryData,
 } from '@/lib/linkcare-data';
+import { supabase } from '@/lib/supabase';
 
 const roleQuickActions = {
   cuidador: [
@@ -25,7 +28,6 @@ const roleQuickActions = {
   familiar: [
     { label: 'Registrar paciente', route: '/patient-new', detail: 'Crear una ficha y su QR', tone: '#006B73', icon: '👤' },
     { label: 'Mostrar QR', route: '/qr-patient-summary', detail: 'Compartir con el equipo médico', tone: '#023047', icon: '📷' },
-    { label: 'Resumen', route: '/dashboard', detail: 'Vista general', tone: '#028090', icon: '📊' },
     { label: 'Medicamentos', route: '/medications-day', detail: 'Cuidados del día', tone: '#06b6d4', icon: '💊' },
     { label: 'Historial', route: '/medication-history', detail: 'Últimas dosis', tone: '#2563eb', icon: '📋' },
     { label: 'Cronología', route: '/annotations', detail: 'Notas y observaciones', tone: '#02c39a', icon: '📝' },
@@ -44,7 +46,7 @@ const roleQuickActions = {
 
 export default function DashboardScreen() {
   const [data, setData] = useState<DashboardOverviewData | null>(null);
-  const [patientSummary, setPatientSummary] = useState<PatientSummaryData | null>(null);
+  const [patientSummary, setPatientSummary] = useState<Pick<PatientSummaryData, 'name' | 'age' | 'location'> | null>(null);
   const [linkedPatients, setLinkedPatients] = useState<string[]>([]);
   const [roleKey, setRoleKey] = useState<keyof typeof roleQuickActions>('cuidador');
   const [isLoading, setIsLoading] = useState(true);
@@ -53,7 +55,27 @@ export default function DashboardScreen() {
 
   const loadDashboard = useCallback(async (isActive: () => boolean = () => true) => {
     setIsRefreshing(true);
+    let userId: string | undefined;
+
     try {
+      const sessionResult = await supabase?.auth.getSession();
+      if (!sessionResult?.error) userId = sessionResult?.data.session?.user.id;
+
+      if (userId) {
+        try {
+          const cached = await readDashboardCache(userId);
+          if (cached && isActive()) {
+            setData(cached.dashboard);
+            setPatientSummary(cached.patientSummary);
+            setLinkedPatients(cached.linkedPatients);
+            setRoleKey(cached.roleKey);
+            setIsLoading(false);
+          }
+        } catch (error) {
+          console.warn('No se pudo leer la caché del panel.', error);
+        }
+      }
+
       const [nextData, profileData, summaryData] = await Promise.all([
         getDashboardOverviewData(),
         getProfileSettingsData(),
@@ -72,6 +94,23 @@ export default function DashboardScreen() {
       setPatientSummary(summaryData);
       setLinkedPatients(profileData.linkedPatients ?? []);
       setRoleKey(nextRole);
+
+      if (userId && !nextData.error && profileData.role !== 'Sin rol asignado') {
+        try {
+          await writeDashboardCache(userId, {
+            dashboard: nextData,
+            patientSummary: {
+              name: summaryData.name,
+              age: summaryData.age,
+              location: summaryData.location,
+            },
+            linkedPatients: profileData.linkedPatients ?? [],
+            roleKey: nextRole,
+          });
+        } catch (error) {
+          console.warn('No se pudo guardar la caché del panel.', error);
+        }
+      }
     } finally {
       if (isActive()) {
         setIsLoading(false);
@@ -97,6 +136,7 @@ export default function DashboardScreen() {
   const hasMoreActions = quickActions.length > 4;
   const roleTitle = roleKey === 'familiar' ? 'Seguimiento familiar' : roleKey === 'medico' ? 'Panel médico' : 'Cuidador';
   const heroLabel = roleKey === 'familiar' ? 'Responsable del paciente' : roleKey === 'medico' ? 'Supervisión clínica' : 'Paciente activo';
+  const roleColor = RoleColors[roleKey];
   const activePatientName = patientSummary?.name ?? data?.patientName ?? 'Paciente activo';
   const hasLinkedPatient = linkedPatients.length > 0;
   // 2) Ley de Hick: se reducen opciones visibles para disminuir la carga cognitiva y se revela el resto progresivamente.
@@ -113,15 +153,15 @@ export default function DashboardScreen() {
       >
         <View style={styles.header}>
           <View>
-            <Text style={styles.eyebrow}>{roleTitle}</Text>
+            <Text style={[styles.eyebrow, { color: roleColor.primary }]}>{roleTitle}</Text>
             <Text style={styles.title}>{data?.patientName ?? 'Cargando...'}</Text>
           </View>
-          <Pressable style={styles.profileBadge} onPress={() => router.push('/profile-settings' as any)}>
+          <Pressable style={[styles.profileBadge, { backgroundColor: roleColor.primary }]} onPress={() => router.push('/profile-settings' as any)}>
             <Text style={styles.profileText}>{(data?.patientName ?? 'ER').split(' ').map((part) => part[0]).slice(0, 2).join('')}</Text>
           </Pressable>
         </View>
 
-        <View style={styles.heroCard}>
+        <View style={[styles.heroCard, { backgroundColor: roleColor.primary }]}>
           <View style={styles.heroTopRow}>
             <Text style={styles.heroLabel}>{heroLabel}</Text>
             <Text style={styles.liveBadge}>En línea</Text>

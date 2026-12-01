@@ -1,8 +1,9 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { router } from 'expo-router';
 import { createElement, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { calculateAge, formatChileanRut, isValidChileanRut, isValidPersonName, isValidPhone, normalizeChileanRutInput } from '@/lib/linkcare-utils';
 import { createPatientForCurrentUser } from '@/lib/linkcare-data';
 
 const formatISODate = (date: Date): string => {
@@ -24,10 +25,16 @@ export default function NewPatientScreen() {
   const [birthDate, setBirthDate] = useState('');
   const [principalDiagnosis, setPrincipalDiagnosis] = useState('');
   const [rut, setRut] = useState('');
+  const [isRutFocused, setIsRutFocused] = useState(false);
   const [allergies, setAllergies] = useState('');
   const [emergencyContact, setEmergencyContact] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [createdPatientId, setCreatedPatientId] = useState<string | null>(null);
+  const earliestBirthDate = new Date();
+  earliestBirthDate.setFullYear(earliestBirthDate.getFullYear() - 120);
+  const minimumBirthDate = formatISODate(earliestBirthDate);
 
   const handleDateChange = (_event: unknown, selectedDate?: Date) => {
     setShowDatePicker(false);
@@ -40,44 +47,65 @@ export default function NewPatientScreen() {
   };
 
   const handleSave = async () => {
+    setErrorMessage('');
     const parsedDate = parseISODate(birthDate);
-    const isValidDate = !!parsedDate && birthDate <= formatISODate(new Date());
     const missingFields = [
       !name.trim() ? 'nombre completo' : null,
       !birthDate ? 'fecha de nacimiento' : null,
     ].filter((field): field is string => field !== null);
 
     if (missingFields.length > 0) {
-      Alert.alert(
-        'Paciente no válido',
-        `Completa los campos obligatorios: ${missingFields.join(' y ')}.`,
-      );
+      setErrorMessage(`Completa los campos obligatorios: ${missingFields.join(' y ')}.`);
       return;
     }
 
-    if (!isValidDate) {
-      Alert.alert('Paciente no válido', 'La fecha de nacimiento no es válida. Selecciona una fecha válida.');
+    if (!isValidPersonName(name)) {
+      setErrorMessage('El nombre debe tener entre 2 y 100 letras; puedes usar espacios, guiones y apóstrofes.');
+      return;
+    }
+
+    if (!parsedDate) {
+      setErrorMessage('Selecciona una fecha de nacimiento válida.');
+      return;
+    }
+
+    if (calculateAge(birthDate) === null) {
+      setErrorMessage('La edad debe estar entre 0 y 120 años.');
+      return;
+    }
+
+    if (rut.trim() && !isValidChileanRut(rut)) {
+      setErrorMessage('Revisa el RUT ingresado.');
+      return;
+    }
+
+    if (emergencyContact.trim() && !isValidPhone(emergencyContact)) {
+      setErrorMessage('Ingresa entre 8 y 15 dígitos para el contacto de emergencia.');
       return;
     }
 
     setIsSaving(true);
-    const result = await createPatientForCurrentUser({
-      nombre: name,
-      fechaNacimiento: birthDate,
-      diagnosticoPrincipal: principalDiagnosis,
-      rut,
-      alergias: allergies,
-      contactoEmergencia: emergencyContact,
-    });
-    setIsSaving(false);
+    try {
+      const result = await createPatientForCurrentUser({
+        nombre: name,
+        fechaNacimiento: birthDate,
+        diagnosticoPrincipal: principalDiagnosis,
+        rut: formatChileanRut(rut),
+        alergias: allergies,
+        contactoEmergencia: emergencyContact,
+      });
 
-    if (!result.success) {
-      Alert.alert('No se pudo registrar', result.error ?? 'Intenta nuevamente.');
-      return;
+      if (!result.success || !result.patientId) {
+        setErrorMessage(result.error ?? 'No se pudo registrar el paciente. Intenta nuevamente.');
+        return;
+      }
+
+      setCreatedPatientId(result.patientId);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'No se pudo registrar el paciente.');
+    } finally {
+      setIsSaving(false);
     }
-
-    Alert.alert('Paciente registrado', 'El paciente quedó vinculado a tu cuenta. Su QR está listo para compartir.');
-    router.replace({ pathname: '/qr-patient-summary' as any, params: { patientId: result.patientId } });
   };
 
   const datePickerValue = birthDate ? parseISODate(birthDate) ?? new Date() : new Date();
@@ -98,14 +126,16 @@ export default function NewPatientScreen() {
 
           <View style={styles.form}>
             <Text style={styles.intro}>Datos básicos del paciente</Text>
+            {errorMessage ? <Text style={styles.errorBox} accessibilityRole="alert">{errorMessage}</Text> : null}
             <Text style={styles.label}>Nombre completo *</Text>
-            <TextInput value={name} onChangeText={setName} style={styles.input} placeholder="Nombre y apellidos" autoCapitalize="words" accessibilityLabel="Nombre completo del paciente" />
+            <TextInput value={name} onChangeText={setName} style={styles.input} placeholder="Nombre y apellidos" autoCapitalize="words" maxLength={100} accessibilityLabel="Nombre completo del paciente" />
 
             <Text style={styles.label}>Fecha de nacimiento *</Text>
             {Platform.OS === 'web' ? (
               createElement('input', {
                 type: 'date',
                 value: birthDate,
+                min: minimumBirthDate,
                 max: formatISODate(new Date()),
                 onChange: (event) => setBirthDate(event.currentTarget.value),
                 'aria-label': 'Fecha de nacimiento',
@@ -132,6 +162,7 @@ export default function NewPatientScreen() {
                     value={datePickerValue}
                     mode="date"
                     display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                    minimumDate={earliestBirthDate}
                     maximumDate={new Date()}
                     onChange={handleDateChange}
                   />
@@ -143,13 +174,24 @@ export default function NewPatientScreen() {
             <TextInput value={principalDiagnosis} onChangeText={setPrincipalDiagnosis} style={styles.input} placeholder="Opcional" accessibilityLabel="Diagnóstico principal del paciente" />
 
             <Text style={styles.label}>RUT</Text>
-            <TextInput value={rut} onChangeText={setRut} style={styles.input} placeholder="Opcional" accessibilityLabel="RUT del paciente" />
+            <TextInput
+              value={isRutFocused ? rut : formatChileanRut(rut)}
+              onChangeText={(value) => setRut(normalizeChileanRutInput(value))}
+              onFocus={() => setIsRutFocused(true)}
+              onBlur={() => setIsRutFocused(false)}
+              style={styles.input}
+              placeholder="Ingresa sin puntos ni guion"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={12}
+              accessibilityLabel="RUT del paciente"
+            />
 
             <Text style={styles.label}>Alergias</Text>
             <TextInput value={allergies} onChangeText={setAllergies} style={styles.input} placeholder="Sin alergias conocidas" accessibilityLabel="Alergias del paciente" />
 
             <Text style={styles.label}>Contacto de emergencia</Text>
-            <TextInput value={emergencyContact} onChangeText={setEmergencyContact} style={styles.input} placeholder="Teléfono de contacto" keyboardType="phone-pad" accessibilityLabel="Contacto de emergencia" />
+            <TextInput value={emergencyContact} onChangeText={setEmergencyContact} style={styles.input} placeholder="Teléfono de contacto" keyboardType="phone-pad" maxLength={20} accessibilityLabel="Contacto de emergencia" />
 
             <Pressable style={[styles.primaryButton, isSaving && styles.disabledButton]} onPress={handleSave} disabled={isSaving} accessibilityRole="button" accessibilityLabel={isSaving ? 'Guardando paciente' : 'Registrar paciente'}>
               <Text style={styles.primaryText}>{isSaving ? 'Guardando...' : 'Registrar paciente'}</Text>
@@ -157,6 +199,34 @@ export default function NewPatientScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      <Modal
+        visible={createdPatientId !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (createdPatientId) {
+            router.replace({ pathname: '/qr-patient-summary' as any, params: { patientId: createdPatientId } });
+          }
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard} accessibilityViewIsModal>
+            <Text style={styles.modalTitle} accessibilityRole="alert">Paciente creado</Text>
+            <Text style={styles.modalMessage}>La ficha quedó registrada y vinculada. Ya puedes compartir su código QR.</Text>
+            <Pressable
+              style={styles.primaryButton}
+              onPress={() => {
+                if (!createdPatientId) return;
+                router.replace({ pathname: '/qr-patient-summary' as any, params: { patientId: createdPatientId } });
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Ver ficha y código QR del paciente"
+            >
+              <Text style={styles.primaryText}>Ver ficha y código QR</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -171,6 +241,7 @@ const styles = StyleSheet.create({
   eyebrow: { color: '#006B73', fontSize: 10, fontWeight: '800', letterSpacing: 0.8, marginBottom: 2 },
   title: { color: '#023047', fontSize: 25, fontWeight: '800' },
   form: { backgroundColor: '#fff', borderRadius: 20, borderWidth: 1, borderColor: '#DCEAF1', padding: 19 },
+  errorBox: { backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1, borderRadius: 12, color: '#B91C1C', fontSize: 13, fontWeight: '600', marginBottom: 14, paddingHorizontal: 12, paddingVertical: 10 },
   intro: { color: '#023047', fontSize: 17, fontWeight: '800', marginBottom: 18 },
   label: { color: '#334155', fontSize: 13, fontWeight: '800', marginBottom: 7 },
   input: { minHeight: 49, borderWidth: 1, borderColor: '#DCEAF1', borderRadius: 12, paddingHorizontal: 13, marginBottom: 15, color: '#023047', backgroundColor: '#F8FAFC', justifyContent: 'center' },
@@ -178,6 +249,10 @@ const styles = StyleSheet.create({
   dateText: { color: '#0F172A', fontSize: 15 },
   placeholderText: { color: '#64748B' },
   primaryButton: { minHeight: 52, backgroundColor: '#006B73', borderRadius: 13, alignItems: 'center', justifyContent: 'center', marginTop: 5 },
+  modalOverlay: { flex: 1, justifyContent: 'center', backgroundColor: 'rgba(2, 48, 71, 0.55)', padding: 24 },
+  modalCard: { backgroundColor: '#fff', borderRadius: 20, padding: 24 },
+  modalTitle: { color: '#023047', fontSize: 21, fontWeight: '800', marginBottom: 10 },
+  modalMessage: { color: '#475569', fontSize: 15, lineHeight: 22, marginBottom: 18 },
   disabledButton: { opacity: 0.65 },
   primaryText: { color: '#fff', fontWeight: '800', fontSize: 16 },
 });

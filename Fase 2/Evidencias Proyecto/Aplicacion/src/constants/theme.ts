@@ -26,6 +26,12 @@ export const Colors = {
 
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
+export const RoleColors = {
+  cuidador: { primary: '#028090', soft: '#E6F4F2' },
+  familiar: { primary: '#2563EB', soft: '#EFF6FF' },
+  medico: { primary: '#6D28D9', soft: '#F3E8FF' },
+} as const;
+
 export const Fonts = Platform.select({
   ios: {
     /** iOS `UIFontDescriptorSystemDesignDefault` */

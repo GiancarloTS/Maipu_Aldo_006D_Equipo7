@@ -21,6 +21,7 @@ type TabBarProps = {
   activeTab: TabName;
   onChange: (tab: TabName) => void;
   primaryLabel?: string;
+  activeColor?: string;
 };
 
 type TabItem = {
@@ -70,6 +71,7 @@ export default function TabBar({
   activeTab,
   onChange,
   primaryLabel = "Escanear código QR",
+  activeColor = ACTIVE_COLOR,
 }: TabBarProps) {
   return (
     <View style={styles.container}>
@@ -87,6 +89,7 @@ export default function TabBar({
                 onPress={() => onChange(tab.id)}
                 style={({ pressed }) => [
                   styles.qrButton,
+                  { backgroundColor: activeColor },
                   pressed && styles.pressed,
                 ]}
               >
@@ -101,7 +104,7 @@ export default function TabBar({
         }
 
         const color = isActive
-          ? ACTIVE_COLOR
+          ? activeColor
           : INACTIVE_COLOR;
 
         return (
